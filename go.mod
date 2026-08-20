@@ -1,4 +1,4 @@
-module github.com/refraction-networking/utls
+module github.com/MerIijn/utls
 
 go 1.24
 

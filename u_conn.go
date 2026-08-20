@@ -186,6 +186,11 @@ func (uconn *UConn) uLoadSession() error {
 		} else {
 			uconn.sessionController.initPskExt(session, earlySecret, binderKey, hello.pskIdentities)
 		}
+		// loadSession decides whether this handshake may offer 0-RTT (QUIC only,
+		// and only when the ticket, the cipher suite and the ALPN all line up).
+		// Carry that decision to the spec's early_data extension, which writes
+		// nothing otherwise.
+		uconn.applyEarlyData(hello.earlyData)
 	}
 
 	return nil
@@ -505,7 +510,7 @@ func (uconn *UConn) extensionsList() []uint16 {
 
 func (uconn *UConn) computeAndUpdateOuterECHExtension(inner *clientHelloMsg, ech *echClientContext, useKey bool) error {
 	// This function is mostly copied from
-	// https://github.com/refraction-networking/utls/blob/e430876b1d82fdf582efc57f3992d448e7ab3d8a/ech.go#L408
+	// https://github.com/MerIijn/utls/blob/e430876b1d82fdf582efc57f3992d448e7ab3d8a/ech.go#L408
 	var encapKey []byte
 	if useKey {
 		encapKey = ech.encapsulatedKey

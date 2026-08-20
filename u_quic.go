@@ -25,13 +25,18 @@ type UQUICConn struct {
 //
 // The config's MinVersion must be at least TLS 1.3.
 func UQUICClient(config *QUICConfig, clientHelloID ClientHelloID) *UQUICConn {
-	return newUQUICConn(UClient(nil, config.TLSConfig, clientHelloID))
+	return newUQUICConn(UClient(nil, config.TLSConfig, clientHelloID), config)
 }
 
-func newUQUICConn(uconn *UConn) *UQUICConn {
+func newUQUICConn(uconn *UConn, config *QUICConfig) *UQUICConn {
 	uconn.quic = &quicState{
 		signalc:  make(chan struct{}),
 		blockedc: make(chan struct{}),
+		// QUICClient honours this; UQUICClient dropped it on the floor, so a
+		// caller that asked for session events never received one -- no
+		// QUICStoreSession, no QUICResumeSession, and therefore no way to carry
+		// QUIC transport parameters in a ticket, which is what 0-RTT needs.
+		enableSessionEvents: config.EnableSessionEvents,
 	}
 	uconn.quic.events = uconn.quic.eventArr[:0]
 	return &UQUICConn{
@@ -70,6 +75,18 @@ func (q *UQUICConn) NextEvent() QUICEvent {
 		// Write over some of the previous event's data,
 		// to catch callers erroniously retaining it.
 		qs.events[last].Data[0] = 0
+	}
+	// An event that the handshake is blocked on -- QUICResumeSession is the one
+	// that matters here -- leaves the handshake waiting for the caller to drain
+	// it. QUICConn.NextEvent hands control back and waits for the handshake to
+	// block again, so the events that follow (the ClientHello, and the 0-RTT
+	// write key when the session allows early data) arrive in the same drain
+	// loop. Without this the caller sees QUICNoEvent, concludes it has no 0-RTT
+	// keys, and sends its first flight before the key ever appears.
+	if qs.nextEvent >= len(qs.events) && qs.waitingForDrain {
+		qs.waitingForDrain = false
+		<-qs.signalc
+		<-qs.blockedc
 	}
 	if qs.nextEvent >= len(qs.events) {
 		qs.events = qs.events[:0]
@@ -149,6 +166,29 @@ func (q *UQUICConn) SendSessionTicket(opts QUICSessionTicketOptions) error {
 	}
 	q.sessionTicketSent = true
 	return quicError(c.sendSessionTicket(opts.EarlyData, opts.Extra))
+}
+
+// StoreSession stores a session previously received from the server, so a later
+// connection can resume it.
+//
+// The standard QUICConn has this; UQUICConn did not, which meant a caller using
+// QUICConfig.EnableSessionEvents had nowhere to put the session and every
+// connection was a full handshake. A browser resumes, and 0-RTT is impossible
+// without the stored state, so mirror QUICConn here.
+func (q *UQUICConn) StoreSession(session *SessionState) error {
+	c := q.conn.Conn
+	if !c.isClient {
+		return quicError(errors.New("tls: StoreSessionTicket called on the server"))
+	}
+	if c.config == nil || c.config.ClientSessionCache == nil {
+		return nil
+	}
+	cacheKey := c.clientSessionCacheKey()
+	if cacheKey == "" {
+		return nil
+	}
+	c.config.ClientSessionCache.Put(cacheKey, &ClientSessionState{session: session})
+	return nil
 }
 
 // ConnectionState returns basic TLS details about the connection.

@@ -5,8 +5,8 @@ import (
 	"io"
 	"testing"
 
-	tls "github.com/refraction-networking/utls"
-	"github.com/refraction-networking/utls/dicttls"
+	tls "github.com/MerIijn/utls"
+	"github.com/MerIijn/utls/dicttls"
 )
 
 func TestGREASEECHWrite(t *testing.T) {

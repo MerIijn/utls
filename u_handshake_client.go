@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/MerIijn/utls/internal/fips140tls"
+	"github.com/MerIijn/utls/internal/hpke"
+	"github.com/MerIijn/utls/internal/tls13"
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
-	"github.com/refraction-networking/utls/internal/fips140tls"
-	"github.com/refraction-networking/utls/internal/hpke"
-	"github.com/refraction-networking/utls/internal/tls13"
 )
 
 // This function is called by (*clientHandshakeStateTLS13).readServerCertificate()
@@ -490,10 +490,15 @@ func (c *UConn) clientHandshake(ctx context.Context) (err error) {
 
 	c.serverName = hello.serverName
 
-	if _, err := c.writeHandshakeRecord(hello, nil); err != nil {
-		return err
-	}
-
+	// Emit the 0-RTT write key BEFORE the ClientHello goes out.
+	//
+	// The QUIC caller drains the events this handshake produces as soon as it
+	// unblocks, and decides then whether it can send early data. uTLS signals
+	// that it is blocked earlier than crypto/tls does, so a key emitted after
+	// the record lands in a later batch -- after the caller has already decided
+	// it has no 0-RTT sealer and given up on early data. The transcript this
+	// secret is derived from is the ClientHello itself, which is complete here,
+	// so nothing about the key depends on having written it first.
 	if hello.earlyData {
 		suite := cipherSuiteTLS13ByID(session.cipherSuite)
 		transcript := suite.hash.New()
@@ -502,6 +507,10 @@ func (c *UConn) clientHandshake(ctx context.Context) (err error) {
 		}
 		earlyTrafficSecret := earlySecret.ClientEarlyTrafficSecret(transcript)
 		c.quicSetWriteSecret(QUICEncryptionLevelEarly, suite.id, earlyTrafficSecret)
+	}
+
+	if _, err := c.writeHandshakeRecord(hello, nil); err != nil {
+		return err
 	}
 
 	// serverHelloMsg is not included in the transcript
@@ -576,7 +585,7 @@ func (c *UConn) clientHandshake(ctx context.Context) (err error) {
 
 func (c *UConn) echTranscriptMsg(outer *clientHelloMsg, echCtx *echClientContext) (err error) {
 	// Recreate the inner ClientHello from its compressed form using server's decodeInnerClientHello function.
-	// See https://github.com/refraction-networking/utls/blob/e430876b1d82fdf582efc57f3992d448e7ab3d8a/ech.go#L276-L283
+	// See https://github.com/MerIijn/utls/blob/e430876b1d82fdf582efc57f3992d448e7ab3d8a/ech.go#L276-L283
 	encodedInner, err := encodeInnerClientHelloReorderOuterExts(echCtx.innerHello, int(echCtx.config.MaxNameLength), c.extensionsList())
 	if err != nil {
 		return err
