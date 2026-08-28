@@ -467,6 +467,16 @@ type ClientHelloInfo struct {
 	// in the ClientHello.
 	Extensions []uint16
 
+	// Raw is the ClientHello handshake message exactly as it arrived, starting
+	// at the msg_type byte. It is the only place the wire form survives: every
+	// other field here is already parsed, which loses extension order within a
+	// duplicate, extension lengths, and the contents of anything this package
+	// does not model (ECH GREASE payloads, ALPS, trust anchors, QUIC transport
+	// parameters). A server that wants to fingerprint its peer needs those.
+	//
+	// It aliases the connection's read buffer; copy it to keep it.
+	Raw []byte
+
 	// Conn is the underlying net.Conn for the connection. Do not read
 	// from, or write to, this connection; that will cause the TLS
 	// connection to fail.
