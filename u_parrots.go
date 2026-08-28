@@ -2926,6 +2926,15 @@ func (uconn *UConn) ApplyPreset(p *ClientHelloSpec) error {
 					ext.Versions[i] = GetBoringGREASEValue(uconn.greaseSeed, ssl_grease_version)
 				}
 			}
+		case *SignatureAlgorithmsExtension:
+			// Chrome 152 onwards carries a GREASE code point in
+			// signature_algorithms, drawn independently of the others.
+			for i := range ext.SupportedSignatureAlgorithms {
+				if isGREASEUint16(uint16(ext.SupportedSignatureAlgorithms[i])) {
+					ext.SupportedSignatureAlgorithms[i] = SignatureScheme(
+						GetBoringGREASEValue(uconn.greaseSeed, ssl_grease_sigalg))
+				}
+			}
 		case *NPNExtension:
 			haveNPN = true
 		}

@@ -961,6 +961,10 @@ const (
 	ssl_grease_extension1
 	ssl_grease_extension2
 	ssl_grease_version
+	// Chrome 152 draws a GREASE code point for signature_algorithms too, and it
+	// is independent of the others -- captures show it differing from the cipher
+	// and extension values on the same connection.
+	ssl_grease_sigalg
 	ssl_grease_ticket_extension
 	ssl_grease_last_index = ssl_grease_ticket_extension
 )
